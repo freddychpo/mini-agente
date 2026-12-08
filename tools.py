@@ -113,6 +113,9 @@ TOOLS = [
     },
 ]
 
+# Herramientas que modifican datos: piden confirmación humana (v0.2).
+REQUIERE_CONFIRMACION = {"guardar_nota"}
+
 # Mapa nombre -> función, para despachar las llamadas del modelo.
 FUNCIONES = {
     "calculadora": calculadora,

@@ -54,13 +54,15 @@ Prueba con:
 
 En gris verás el razonamiento y cada llamada a herramienta (`🔧`).
 
+> Versión actual: **0.2.0** (streaming + confirmación humana). Ver `CHANGELOG.md`.
+
 ## Ejercicios para seguir aprendiendo
 
 1. **Nueva tool:** agrega `clima(ciudad)` usando una API pública. Solo tocas `tools.py`.
-2. **Streaming:** usa `client.messages.stream(...)` para mostrar la respuesta mientras se genera.
+2. **Persistencia:** guarda y recarga `agente.historial` en un JSON para retomar conversaciones.
 3. **RAG:** una tool `buscar_documentos(consulta)` que busque en tus archivos `.txt`/PDF
    (empieza con búsqueda por palabras; luego prueba embeddings + una base vectorial como Chroma).
-4. **Human‑in‑the‑loop:** pide confirmación (`input("¿Ejecutar? s/n")`) antes de tools peligrosas.
+4. **Más guardrails:** agrega una herramienta de archivos y define qué requiere confirmación.
 5. **Control de contexto:** cuando el historial crezca, resume los mensajes antiguos.
 6. **MCP:** expón tus tools como un servidor MCP (Model Context Protocol) para que
    cualquier cliente compatible las use.

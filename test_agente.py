@@ -11,6 +11,26 @@ from agent import Agente
 from tools import calculadora, ejecutar_tool
 
 
+class _Stream:
+    """Imita el objeto que devuelve client.messages.stream(...)."""
+
+    def __init__(self, mensaje):
+        self.mensaje = mensaje
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    @property
+    def text_stream(self):
+        return (b.text for b in self.mensaje.content if b.type == "text")
+
+    def get_final_message(self):
+        return self.mensaje
+
+
 class ClienteFalso:
     """Devuelve respuestas predefinidas, como si fuera Claude."""
 
@@ -19,36 +39,61 @@ class ClienteFalso:
         self.messages = self
         self.llamadas = []
 
-    def create(self, **kwargs):
+    def stream(self, **kwargs):
         self.llamadas.append(kwargs)
-        return next(self.respuestas)
+        return _Stream(next(self.respuestas))
+
+
+def _pide_tool(nombre, args, id="t1"):
+    return NS(stop_reason="tool_use", content=[
+        NS(type="tool_use", id=id, name=nombre, input=args)])
+
+
+def _final(texto):
+    return NS(stop_reason="end_turn", content=[NS(type="text", text=texto)])
 
 
 def test_calculadora():
     assert calculadora("(2 + 3) * 4") == "20"
-    salida, es_error = ejecutar_tool("calculadora", {"expresion": "__import__('os')"})
+    _, es_error = ejecutar_tool("calculadora", {"expresion": "__import__('os')"})
     assert es_error
 
 
 def test_bucle_con_herramienta():
     cliente = ClienteFalso([
-        # Paso 1: el "modelo" pide usar la calculadora
-        NS(stop_reason="tool_use", content=[
-            NS(type="tool_use", id="t1", name="calculadora", input={"expresion": "1200*0.18"}),
-        ]),
-        # Paso 2: con el resultado, da la respuesta final
-        NS(stop_reason="end_turn", content=[NS(type="text", text="El IGV es 216.")]),
+        _pide_tool("calculadora", {"expresion": "1200*0.18"}),
+        _final("El IGV es 216."),
     ])
     agente = Agente(cliente=cliente, verbose=False)
 
     assert agente.preguntar("¿18% de 1200?") == "El IGV es 216."
     assert len(cliente.llamadas) == 2
-    # El resultado de la herramienta volvió al modelo enlazado por id:
     resultado = agente.historial[2]["content"][0]
     assert resultado["tool_use_id"] == "t1" and resultado["content"] == "216.0"
+
+
+def test_streaming():
+    trozos = []
+    agente = Agente(cliente=ClienteFalso([_final("hola")]), verbose=False,
+                    on_texto=trozos.append)
+    agente.preguntar("hi")
+    assert trozos == ["hola"]
+
+
+def test_confirmacion_rechazada():
+    cliente = ClienteFalso([
+        _pide_tool("guardar_nota", {"texto": "x"}),
+        _final("Ok, no la guardé."),
+    ])
+    agente = Agente(cliente=cliente, verbose=False, confirmar=lambda n, a: False)
+    agente.preguntar("guarda x")
+    resultado = agente.historial[2]["content"][0]
+    assert resultado["is_error"] and "rechazó" in resultado["content"]
 
 
 if __name__ == "__main__":
     test_calculadora()
     test_bucle_con_herramienta()
+    test_streaming()
+    test_confirmacion_rechazada()
     print("✅ Todas las pruebas pasaron")

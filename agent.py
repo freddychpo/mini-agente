@@ -11,13 +11,15 @@ Un "agente" es simplemente un LLM dentro de un bucle:
         si no:
             terminó -> devolver la respuesta final
 
-Eso es todo. Frameworks como LangChain, LangGraph, CrewAI o el Claude Agent
-SDK construyen sobre esta misma idea.
+v0.2: la respuesta se muestra en streaming y las herramientas sensibles
+piden confirmación humana (human-in-the-loop).
 """
 
 import anthropic
 
-from tools import TOOLS, ejecutar_tool
+from tools import REQUIERE_CONFIRMACION, TOOLS, ejecutar_tool
+
+__version__ = "0.2.0"
 
 MODELO = "claude-sonnet-5-5"
 MAX_PASOS = 10  # límite de seguridad para que el bucle no sea infinito
@@ -28,55 +30,71 @@ Piensa paso a paso y sé breve en la respuesta final."""
 
 
 class Agente:
-    def __init__(self, cliente=None, verbose: bool = True):
-        # El cliente lee ANTHROPIC_API_KEY del entorno.
+    def __init__(self, cliente=None, verbose: bool = True, on_texto=None, confirmar=None):
+        """
+        on_texto(str):   se llama con cada trozo de texto según se genera (streaming).
+        confirmar(nombre, args) -> bool: se llama antes de ejecutar una herramienta
+                         sensible. Si es None, se ejecutan sin preguntar.
+        """
         self.cliente = cliente or anthropic.Anthropic()
         self.verbose = verbose
+        self.on_texto = on_texto
+        self.confirmar = confirmar
         # Memoria de corto plazo: el historial completo de la conversación.
-        # El modelo no recuerda nada entre llamadas; se lo reenviamos siempre.
         self.historial: list[dict] = []
 
     def _log(self, msg: str):
         if self.verbose:
-            print(f"  \033[90m{msg}\033[0m")
+            print(f"\n  \033[90m{msg}\033[0m")
+
+    def _llamar_modelo(self):
+        """Una llamada al modelo con streaming. Devuelve el mensaje completo."""
+        with self.cliente.messages.stream(
+            model=MODELO,
+            max_tokens=1024,
+            system=SYSTEM_PROMPT,
+            tools=TOOLS,
+            messages=self.historial,
+        ) as stream:
+            for trozo in stream.text_stream:
+                if self.on_texto:
+                    self.on_texto(trozo)
+            return stream.get_final_message()
 
     def preguntar(self, texto_usuario: str) -> str:
         self.historial.append({"role": "user", "content": texto_usuario})
 
         for paso in range(1, MAX_PASOS + 1):
-            # 1) RAZONAR: el modelo ve historial + herramientas y decide qué hacer
-            respuesta = self.cliente.messages.create(
-                model=MODELO,
-                max_tokens=1024,
-                system=SYSTEM_PROMPT,
-                tools=TOOLS,
-                messages=self.historial,
-            )
-            # Guardamos la respuesta tal cual (incluye los bloques tool_use)
+            # 1) RAZONAR
+            respuesta = self._llamar_modelo()
             self.historial.append({"role": "assistant", "content": respuesta.content})
 
-            # 2) ¿Terminó? stop_reason == "end_turn" -> respuesta final
+            # 2) ¿Terminó?
             if respuesta.stop_reason != "tool_use":
                 return "".join(b.text for b in respuesta.content if b.type == "text")
 
-            # 3) ACTUAR: ejecutar cada herramienta que pidió el modelo
+            # 3) ACTUAR
             resultados = []
             for bloque in respuesta.content:
-                if bloque.type == "text" and bloque.text.strip():
-                    self._log(f"💭 {bloque.text.strip()}")
                 if bloque.type != "tool_use":
                     continue
                 self._log(f"🔧 paso {paso}: {bloque.name}({bloque.input})")
-                salida, es_error = ejecutar_tool(bloque.name, bloque.input)
+
+                if (bloque.name in REQUIERE_CONFIRMACION and self.confirmar
+                        and not self.confirmar(bloque.name, bloque.input)):
+                    salida, es_error = "El usuario rechazó ejecutar esta herramienta.", True
+                else:
+                    salida, es_error = ejecutar_tool(bloque.name, bloque.input)
+
                 self._log(f"   ↳ {salida}")
                 resultados.append({
                     "type": "tool_result",
-                    "tool_use_id": bloque.id,  # enlaza el resultado con la petición
+                    "tool_use_id": bloque.id,
                     "content": salida,
                     "is_error": es_error,
                 })
 
-            # 4) OBSERVAR: devolvemos los resultados como mensaje del "user"
+            # 4) OBSERVAR
             self.historial.append({"role": "user", "content": resultados})
 
         return "⚠️ Se alcanzó el límite de pasos sin una respuesta final."
