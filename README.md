@@ -54,12 +54,12 @@ Prueba con:
 
 En gris verás el razonamiento y cada llamada a herramienta (`🔧`).
 
-> Versión actual: **0.2.0** (streaming + confirmación humana). Ver `CHANGELOG.md`.
+> Versión actual: **0.3.0** (streaming + confirmación humana + conversación persistente). Ver `CHANGELOG.md`.
 
 ## Ejercicios para seguir aprendiendo
 
 1. **Nueva tool:** agrega `clima(ciudad)` usando una API pública. Solo tocas `tools.py`.
-2. **Persistencia:** guarda y recarga `agente.historial` en un JSON para retomar conversaciones.
+2. **Resumen de contexto:** cuando `historial.json` crezca mucho, resume los mensajes antiguos.
 3. **RAG:** una tool `buscar_documentos(consulta)` que busque en tus archivos `.txt`/PDF
    (empieza con búsqueda por palabras; luego prueba embeddings + una base vectorial como Chroma).
 4. **Más guardrails:** agrega una herramienta de archivos y define qué requiere confirmación.

@@ -3,11 +3,14 @@
 import os
 import sys
 
+from pathlib import Path
+
 from dotenv import load_dotenv
 
 from agent import Agente, __version__
 
 load_dotenv()  # carga ANTHROPIC_API_KEY desde el archivo .env
+HISTORIAL = Path(__file__).parent / "historial.json"
 
 
 def confirmar(nombre: str, args: dict) -> bool:
@@ -23,7 +26,11 @@ def main():
         on_texto=lambda t: print(t, end="", flush=True),  # streaming
         confirmar=confirmar,                              # human-in-the-loop
     )
-    print(f"🤖 Mini-agente v{__version__} listo. Escribe 'salir' para terminar.\n")
+    previos = agente.cargar(HISTORIAL)
+    print(f"🤖 Mini-agente v{__version__} listo. 'salir' termina, '/nuevo' borra la memoria.")
+    if previos:
+        print(f"   (conversación anterior recuperada: {previos} mensajes)")
+    print()
     while True:
         try:
             texto = input("tú > ").strip()
@@ -31,9 +38,14 @@ def main():
             break
         if texto.lower() in {"salir", "exit", "quit"}:
             break
-        if texto:
+        if texto == "/nuevo":
+            agente.historial = []
+            HISTORIAL.unlink(missing_ok=True)
+            print("🧹 Conversación reiniciada.\n")
+        elif texto:
             print("\n🤖 ", end="")
             agente.preguntar(texto)
+            agente.guardar(HISTORIAL)  # persiste tras cada turno
             print("\n")
 
 

@@ -15,11 +15,14 @@ v0.2: la respuesta se muestra en streaming y las herramientas sensibles
 piden confirmación humana (human-in-the-loop).
 """
 
+import json
+from pathlib import Path
+
 import anthropic
 
 from tools import REQUIERE_CONFIRMACION, TOOLS, ejecutar_tool
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 MODELO = "claude-sonnet-5-5"
 MAX_PASOS = 10  # límite de seguridad para que el bucle no sea infinito
@@ -42,6 +45,43 @@ class Agente:
         self.confirmar = confirmar
         # Memoria de corto plazo: el historial completo de la conversación.
         self.historial: list[dict] = []
+
+    # --- Persistencia (v0.3) -------------------------------------------------
+    @staticmethod
+    def _a_dict(contenido):
+        """Convierte los bloques del SDK (objetos) a dicts JSON-serializables."""
+        if isinstance(contenido, str):
+            return contenido
+        # Solo los campos que la API acepta al reenviar el historial
+        # (evita que campos extra del SDK provoquen un error 400 al recargar).
+        permitidos = {
+            "text": ("type", "text"),
+            "tool_use": ("type", "id", "name", "input"),
+            "tool_result": ("type", "tool_use_id", "content", "is_error"),
+        }
+        salida = []
+        for b in contenido:
+            if isinstance(b, dict):
+                d = b
+            elif hasattr(b, "model_dump"):
+                d = b.model_dump(exclude_none=True)
+            else:
+                d = {k: v for k, v in vars(b).items() if v is not None}
+            campos = permitidos.get(d.get("type"))
+            salida.append({k: d[k] for k in campos if k in d} if campos else d)
+        return salida
+
+    def guardar(self, ruta):
+        datos = [{"role": m["role"], "content": self._a_dict(m["content"])}
+                 for m in self.historial]
+        Path(ruta).write_text(json.dumps(datos, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    def cargar(self, ruta) -> int:
+        """Carga un historial guardado. Devuelve cuántos mensajes recuperó."""
+        ruta = Path(ruta)
+        if ruta.exists():
+            self.historial = json.loads(ruta.read_text(encoding="utf-8"))
+        return len(self.historial)
 
     def _log(self, msg: str):
         if self.verbose:

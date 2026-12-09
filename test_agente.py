@@ -91,9 +91,23 @@ def test_confirmacion_rechazada():
     assert resultado["is_error"] and "rechazó" in resultado["content"]
 
 
+def test_persistencia(tmp_path=None):
+    import json, tempfile, pathlib
+    ruta = pathlib.Path(tempfile.mkdtemp()) / "h.json"
+    a = Agente(cliente=ClienteFalso([
+        _pide_tool("calculadora", {"expresion": "2+2"}), _final("4")]), verbose=False)
+    a.preguntar("2+2?")
+    a.guardar(ruta)
+    json.loads(ruta.read_text(encoding="utf-8"))  # es JSON válido
+    b = Agente(cliente=ClienteFalso([]), verbose=False)
+    assert b.cargar(ruta) == len(a.historial) == 4
+    assert b.historial[1]["content"][0]["name"] == "calculadora"
+
+
 if __name__ == "__main__":
     test_calculadora()
     test_bucle_con_herramienta()
     test_streaming()
     test_confirmacion_rechazada()
+    test_persistencia()
     print("✅ Todas las pruebas pasaron")
